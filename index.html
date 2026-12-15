@@ -1523,6 +1523,8 @@ const I18N = {
   "Reimprimir": "Reprint",
   "Has cambiado algo después de descargar la plantilla: descarga de nuevo la plantilla y el PDF.": "You changed something after downloading the template: download the template and the PDF again.",
   "PDF listo. Descarga también la plantilla: van juntos.": "PDF ready. Download the template too: they go together.",
+  "Preparando el banco de preguntas…": "Preparing the question bank…",
+  "Banco de preguntas descargado.": "Question bank downloaded.",
   "Plantilla descargada. Guárdala: sin ella no se pueden corregir los escaneos.": "Template downloaded. Keep it: without it the scans cannot be marked.",
   "Reimpresión de la versión {0}: sirve la misma plantilla.": "Reprint of version {0}: the same template works.",
   "versión": "version",
@@ -1829,6 +1831,8 @@ const I18N = {
   "Reimprimir": "Reimprimir",
   "Has cambiado algo después de descargar la plantilla: descarga de nuevo la plantilla y el PDF.": "Alterou algo depois de descarregar o modelo: descarregue de novo o modelo e o PDF.",
   "PDF listo. Descarga también la plantilla: van juntos.": "PDF pronto. Descarregue também o modelo: andam juntos.",
+  "Preparando el banco de preguntas…": "A preparar o banco de perguntas…",
+  "Banco de preguntas descargado.": "Banco de perguntas descarregado.",
   "Plantilla descargada. Guárdala: sin ella no se pueden corregir los escaneos.": "Modelo descarregado. Guarde-o: sem ele não é possível corrigir as digitalizações.",
   "Reimpresión de la versión {0}: sirve la misma plantilla.": "Reimpressão da versão {0}: serve o mesmo modelo.",
   "versión": "versão",
@@ -3099,9 +3103,11 @@ async function pdfUno(i) { try { const ex = S.run.exams[i], {doc} = await constr
 $('btnCsv').onclick = () => { const mx = Math.max(...S.run.exams.map(ex => ex.orden.length)); dl(`clave_${nomFich()}.csv`, csvDe([t('versión'), t('código'), t('estudiante'), t('modelo'), ...Array.from({length: mx}, (_, i) => 'P' + (i + 1))], S.run.exams.map(ex => [ex.v, ex.code, ex.student, ex.set + 1, ...preguntasDe(ex).map(q => q.correct)])), 'text/csv;charset=utf-8'); };
 $('btnWord').onclick = async () => {
   try {
+    toast(t('Preparando el banco de preguntas…'));
     const c = C(), L = LETRAS_ALL.slice(0, c.nopc);
     const md = S.run.sets.map((s, si) => `## ${t('Modelo {0}', si + 1)}\n\n` + s.questions.map((q, qi) => `**P${qi + 1}.** ${q.q}\n\n${L.map(l => `- ${l}) ${q.options[l]}${l === q.correct ? ' ✓' : ''}`).join('\n')}\n\n${q.citaOk ? t('Cita verificada:') + ' «' + q.cita + '»' : t('[sin cita verificada]') + (q.cita ? ' «' + q.cita + '»' : '')}${q.flags.filter(f => f !== 'cita').map(f => '\n\n⚠ ' + textoFlag(f, q)).join('')}`).join('\n\n')).join('\n\n');
     dl(`banco_${nomFich()}.docx`, await wordDeMarkdown(md, {titulo: `${c.subject} · ${t('Banco de preguntas')}`, subtitulo: new Date(S.run.fecha).toLocaleDateString(locale()), pie: t('Generado con {0}. La IA propone; la verificación de las citas y el reparto de letras los hace el código.', APP_NAME)}));
+    toast(t('Banco de preguntas descargado.'));
   } catch (e) { toast(e.message, 7000); }
 };
 
