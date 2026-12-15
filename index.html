@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0F2237">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: blob:; media-src blob: data:; connect-src https://api.openai.com https://generativelanguage.googleapis.com https://api.anthropic.com; worker-src blob: https://cdnjs.cloudflare.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: blob:; media-src blob: data:; connect-src https://api.openai.com https://generativelanguage.googleapis.com https://api.anthropic.com; worker-src blob: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'">
 <meta name="author" content="Fernando Borrás Rocher">
 <meta name="description" content="Exámenes tipo test únicos para cada estudiante, con corrección automática de las hojas escaneadas">
 <title>ExamForge · Exámenes tipo test únicos para cada estudiante, con corrección automática de las hojas escaneadas</title><link rel="preconnect" href="https://fonts.googleapis.com">
@@ -604,17 +604,19 @@ const slug = s => norm(s).replace(/ /g, '_').slice(0, 40) || 'x';
 function toast(m, ms = 4200) { const t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('on'), ms); }
 function dl(nombre, contenido, tipo) { const b = contenido instanceof Blob ? contenido : new Blob([contenido], {type: tipo}); const u = URL.createObjectURL(b); const a = document.createElement('a'); a.href = u; a.download = nombre; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 2500); }
 
-/* librerías externas: solo desde cdnjs (la CSP no admite otros orígenes) */
+/* librerías externas: cdnjs y, si falla, jsDelivr (la CSP solo admite esos dos orígenes) */
 const LIB = {
-  mammoth: 'https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js',
-  jszip: 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js',
-  pdf: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
-  pdfw: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',
-  docx: 'https://cdnjs.cloudflare.com/ajax/libs/docx/8.5.0/docx.umd.min.js'
+  mammoth: ['https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js', 'https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js'],
+  jszip: ['https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js', 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js'],
+  pdf: ['https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js'],
+  docx: ['https://cdnjs.cloudflare.com/ajax/libs/docx/8.5.0/docx.umd.min.js', 'https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js'],
+  jspdf: ['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js', 'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js']
 };
+/* el worker de pdf.js, del mismo CDN del que se haya cargado pdf.min.js */
+const pdfWorker = () => document.querySelector('script[src$="/pdf.min.js"]').src.replace(/pdf\.min\.js$/, 'pdf.worker.min.js');
 function cargaLib(urls) {
   return urls.reduce((p, u) => p.catch(() => new Promise((ok, ko) => { const s = document.createElement('script'); s.src = u; s.onload = ok; s.onerror = () => { s.remove(); ko(); }; document.head.appendChild(s); })), Promise.reject())
-    .catch(() => { throw new Error(t('No se pudo cargar una librería: ¿hay conexión?')); });
+    .catch(() => { throw new Error(t('No se pudo cargar una librería: ¿hay conexión?') + ` (${urls[0].split('/').pop()})`); });
 }
 
 /* huella SHA-256 (con alternativa para file:// sin contexto seguro) y canonización estable */
@@ -811,12 +813,12 @@ async function extrae(file) {
   if (MIMEIMG[ext] || /^image\//.test(file.type)) return {tipo: 'img', nombre: n, texto: '', imgs: [{nombre: n, data: await reduceImg(await dataUrl(file))}], incr: 0};
   if (/^(audio|video)\//.test(file.type) || /\.(mp3|wav|m4a|ogg|oga|flac|mp4|mov|webm|mkv|aac|mpga)$/i.test(n)) return {tipo: 'av', nombre: n, texto: '', imgs: [], incr: 0, file};
   if (ext === 'docx') {
-    await cargaLib([LIB.mammoth]); const ab = await file.arrayBuffer(), imgs = []; let incr = 0;
+    await cargaLib(LIB.mammoth); const ab = await file.arrayBuffer(), imgs = []; let incr = 0;
     await mammoth.convertToHtml({arrayBuffer: ab}, {convertImage: mammoth.images.imgElement(async im => { incr++; if (imgs.length < MAXIMG) { try { imgs.push({nombre: `${n} · imagen ${incr}`, data: await reduceImg(`data:${im.contentType};base64,${await im.read('base64')}`)}); } catch {} } return {src: ''}; })});
     return {tipo: 'texto', nombre: n, texto: (await mammoth.extractRawText({arrayBuffer: ab})).value, imgs, incr};
   }
   if (ext === 'pptx') {
-    await cargaLib([LIB.jszip]); const z = await JSZip.loadAsync(await file.arrayBuffer()), num = f => +f.match(/(\d+)\.xml$/)[1];
+    await cargaLib(LIB.jszip); const z = await JSZip.loadAsync(await file.arrayBuffer()), num = f => +f.match(/(\d+)\.xml$/)[1];
     const sl = Object.keys(z.files).filter(f => /^ppt\/slides\/slide\d+\.xml$/.test(f)).sort((a, b) => num(a) - num(b)); if (!sl.length) throw new Error(t('El PowerPoint no tiene diapositivas'));
     const out = [];
     for (const f of sl) {
@@ -830,7 +832,7 @@ async function extrae(file) {
     return {tipo: 'texto', nombre: n, texto: out.join('\n\n'), imgs, incr: med.length};
   }
   if (ext === 'pdf') {
-    await cargaLib([LIB.pdf]); pdfjsLib.GlobalWorkerOptions.workerSrc = LIB.pdfw;
+    await cargaLib(LIB.pdf); pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker();
     const doc = await pdfjsLib.getDocument({data: new Uint8Array(await file.arrayBuffer())}).promise, pags = [];
     for (let i = 1; i <= doc.numPages; i++) { const c = await (await doc.getPage(i)).getTextContent(); let t = ''; c.items.forEach(it => { t += it.str + (it.hasEOL ? '\n' : ' '); }); pags.push(t.replace(/[ \t]+\n/g, '\n').trim()); }
     const t = pags.join('\n\n');
@@ -1246,7 +1248,7 @@ function i18nFaltan() {
 /* wordDeMarkdown(md, {titulo, subtitulo, pie, kicker}) → Blob .docx
    Convierte ## encabezados, listas y **negritas**; lo demás va como párrafos. */
 async function wordDeMarkdown(md, {titulo = '', subtitulo = '', pie = '', kicker = ''} = {}) {
-  await cargaLib([LIB.docx]); const X = window.docx;
+  await cargaLib(LIB.docx); const X = window.docx;
   const runs = (tx, base = {}) => String(tx).split(/(\*\*[^*]+\*\*)/).filter(Boolean).map(p => p.startsWith('**') ? new X.TextRun({text: p.slice(2, -2), font: 'Arial', size: 22, bold: true, ...base}) : new X.TextRun({text: p, font: 'Arial', size: 22, ...base}));
   const P = (tx, o = {}) => new X.Paragraph({heading: o.h, alignment: o.c ? X.AlignmentType.CENTER : undefined, spacing: {after: o.after ?? 110}, indent: o.ind ? {left: o.ind} : undefined, children: o.plain ? [new X.TextRun({text: String(tx), font: 'Arial', size: o.s || 22, bold: o.b, italics: o.i, color: o.col})] : runs(tx, {italics: o.i, color: o.col})});
   const k = [];
@@ -1264,7 +1266,7 @@ async function wordDeMarkdown(md, {titulo = '', subtitulo = '', pie = '', kicker
   return X.Packer.toBlob(new X.Document({creator: typeof APP_NAME === 'string' ? APP_NAME : APP, sections: [{children: k}]}));
 }
 /* zipDe({'nombre.ext': Blob|string, …}) → Blob .zip */
-async function zipDe(ficheros) { await cargaLib([LIB.jszip]); const z = new JSZip(); for (const [n, c] of Object.entries(ficheros)) z.file(n, c); return z.generateAsync({type: 'blob', compression: 'DEFLATE'}); }
+async function zipDe(ficheros) { await cargaLib(LIB.jszip); const z = new JSZip(); for (const [n, c] of Object.entries(ficheros)) z.file(n, c); return z.generateAsync({type: 'blob', compression: 'DEFLATE'}); }
 /* csv con BOM, separador «;» (Excel en español) y comillas escapadas */
 const csvq = v => { const s = String(v ?? ''); return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 const csvDe = (cab, filas) => '\ufeff' + [cab, ...filas].map(f => f.map(csvq).join(';')).join('\r\n');
@@ -3077,7 +3079,7 @@ function pintaPlantAviso() {
 }
 
 /* ── PDF y plantilla (núcleo en omr.js) ── */
-async function cargaJsPDF() { if (!window.jspdf) await cargaLib(['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js']); return window.jspdf.jsPDF; }
+async function cargaJsPDF() { if (!window.jspdf) await cargaLib(LIB.jspdf); return window.jspdf.jsPDF; }
 const examPDF = ex => ({code: ex.code, questions: preguntasDe(ex).map(q => ({q: pdfTxt(q.q).txt, options: Object.fromEntries(Object.entries(q.options).map(([k, v]) => [k, pdfTxt(v).txt])), correct: q.correct}))});
 const opcPDF = () => { const c = C(), tx = pdfTx(c.lang); return {asignatura: pdfTxt(c.subject).txt, titulo: pdfTxt(c.titulo || tx.titulo).txt, nOpc: c.nopc, textos: tx}; };
 async function construye(lista = S.run.exams) {
@@ -3119,7 +3121,7 @@ $('omrPlant').onchange = async e => {
 };
 async function plantillaActiva() { if (OMR_P) return OMR_P; if (S.run?.exams?.length) { OMR_P = (await construye()).plantilla; return OMR_P; } return null; }
 function canvasAGris(cv) { const d = cv.getContext('2d', {willReadFrequently: true}).getImageData(0, 0, cv.width, cv.height).data, g = new Uint8Array(cv.width * cv.height); for (let i = 0, p = 0; i < d.length; i += 4, p++) g[p] = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000; return g; }
-async function pdfjs() { if (!window.pdfjsLib) await cargaLib([LIB.pdf]); pdfjsLib.GlobalWorkerOptions.workerSrc = LIB.pdfw; return pdfjsLib; }
+async function pdfjs() { if (!window.pdfjsLib) await cargaLib(LIB.pdf); pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker(); return pdfjsLib; }
 async function paginasDePDF(datos, nombre, ancho = 1700) {
   const P = await pdfjs(), pdf = await P.getDocument({data: datos}).promise, out = [];
   for (let p = 1; p <= pdf.numPages; p++) { const pg = await pdf.getPage(p), vp = pg.getViewport({scale: ancho / pg.getViewport({scale: 1}).width}), cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height); const x = cv.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height); await pg.render({canvasContext: x, viewport: vp}).promise; out.push({nombre: `${nombre} p.${p}`, canvas: cv}); }
